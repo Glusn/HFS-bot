@@ -157,9 +157,8 @@
             const feed = document.getElementById('feed');
             const alert = document.createElement('div');
             
-            // Kolla om vi faktiskt köpte (under threshold) eller bara hittade en tight spread
-            const didBuy = data.cost <= 0.995;
-            const buyText = didBuy ? '<strong style="color:var(--accent-color)">Ja (LIVE)</strong>' : '<strong style="color:var(--alert-color)">Nej (För dyr)</strong>';
+            const didBuy = data.cost <= 0.998;
+            const buyText = didBuy ? '<strong style="color:var(--accent-color)">Försöker köpa...</strong>' : '<strong style="color:var(--alert-color)">Nej (För dyr)</strong>';
             
             alert.className = 'arb-alert';
             alert.innerHTML = `
@@ -168,22 +167,19 @@
                 <small>Yes: $${data.yesPrice} | No: $${data.noPrice}</small>
             `;
             feed.appendChild(alert);
-            // Limit feed to 20 items
             while (feed.childNodes.length > 20) feed.removeChild(feed.firstChild);
+        });
 
-            // Om vi faktiskt köpte, lägg till i "Recent Trades" till höger
-            if (didBuy) {
-                const tradesBox = document.getElementById('trades');
-                const tradeLog = document.createElement('p');
-                const now = new Date();
-                const timeStr = now.toLocaleTimeString('sv-SE', { hour12: false });
-                tradeLog.innerHTML = `<span style="color:var(--accent-color)">[${timeStr}] BOUGHT YES/NO @ $${data.cost.toFixed(3)}</span>`;
-                tradesBox.prepend(tradeLog); // Lägg nyast överst
-                
-                // Håll listan städad (max 15 senaste)
-                if (tradesBox.children.length > 15) {
-                    tradesBox.removeChild(tradesBox.lastChild);
-                }
+        socket.on('trade_success', (data) => {
+            const tradesBox = document.getElementById('trades');
+            const tradeLog = document.createElement('p');
+            const now = new Date();
+            const timeStr = now.toLocaleTimeString('sv-SE', { hour12: false });
+            tradeLog.innerHTML = `<span style="color:var(--accent-color)">[${timeStr}] BOUGHT YES/NO @ $${data.cost.toFixed(3)}</span>`;
+            tradesBox.prepend(tradeLog); // Lägg nyast överst
+            
+            if (tradesBox.children.length > 15) {
+                tradesBox.removeChild(tradesBox.lastChild);
             }
         });
 

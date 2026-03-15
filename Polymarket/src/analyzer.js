@@ -5,7 +5,7 @@
  */
 
 const MAX_BET_PER_ROUND = 5.0; // Circuit Breaker: Max $5 per 5min round
-const ARB_THRESHOLD = 0.995; // Trigger trades at $0.995 to cover fees and lock profit
+const ARB_THRESHOLD = 0.998; // Trigger trades at $0.998 to cover fees and lock profit
 const GLOBAL_STOP_LOSS = 5.0; // Stop ALL trading if wallet balance is under $5
 
 let currentRoundSpent = 0;

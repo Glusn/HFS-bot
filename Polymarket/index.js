@@ -6,6 +6,7 @@ const { Server } = require('socket.io');
 const { startStreamer } = require('./src/streamer');
 const { findCurrentBtc5MinMarket } = require('./src/discovery');
 const { analyzeArbitrage } = require('./src/analyzer');
+const { executeArbTrade } = require('./src/trader');
 
 const app = express();
 const server = http.createServer(app);
@@ -87,7 +88,8 @@ server.listen(PORT, '0.0.0.0', async () => {
         currentMarketQuestion = market.question;
         currentMarketSlug = market.slug;
         console.log(`Starting Polymarket Streamer for ${currentMarketQuestion}...`);
-        startStreamer(currentMarketTokens, (event) => {
+        let isTrading = false;
+        startStreamer(currentMarketTokens, async (event) => {
             // Very simplified book update (in reality we need to build full book)
             if (event.asset_id === currentMarketTokens[0] && event.asks) yesBook.asks = event.asks;
             if (event.asset_id === currentMarketTokens[1] && event.asks) noBook.asks = event.asks;
@@ -102,6 +104,25 @@ server.listen(PORT, '0.0.0.0', async () => {
                         yesPrice: arb.yesPrice,
                         noPrice: arb.noPrice
                     });
+                    
+                    if (arb.isTrueArb && !isTrading) {
+                        isTrading = true;
+                        try {
+                            const provider = new ethers.JsonRpcProvider(rpcUrl);
+                            const usdcE = new ethers.Contract(usdcEAddress, ["function balanceOf(address owner) view returns (uint256)"], provider);
+                            const balE = await usdcE.balanceOf(address);
+                            const currentBalance = parseFloat(ethers.formatUnits(balE, 6));
+                            
+                            const result = await executeArbTrade(rpcUrl, null, arb, currentBalance, currentMarketTokens[0], currentMarketTokens[1]);
+                            
+                            if (result && result.status === 'live_success') {
+                                io.emit('trade_success', { cost: arb.combinedCost });
+                            }
+                        } catch (err) {
+                            console.error("Trade execution error:", err.message);
+                        }
+                        setTimeout(() => { isTrading = false; }, 2000); // Cooldown
+                    }
                 }
             }
         });
@@ -121,8 +142,9 @@ server.listen(PORT, '0.0.0.0', async () => {
             yesBook = { asks: [] };
             noBook = { asks: [] };
             
+            let isTrading = false;
             // Restart streamer with new tokens
-            startStreamer(currentMarketTokens, (event) => {
+            startStreamer(currentMarketTokens, async (event) => {
                 if (event.asset_id === currentMarketTokens[0] && event.asks) yesBook.asks = event.asks;
                 if (event.asset_id === currentMarketTokens[1] && event.asks) noBook.asks = event.asks;
                 
@@ -136,6 +158,25 @@ server.listen(PORT, '0.0.0.0', async () => {
                             yesPrice: arb.yesPrice,
                             noPrice: arb.noPrice
                         });
+
+                        if (arb.isTrueArb && !isTrading) {
+                            isTrading = true;
+                            try {
+                                const provider = new ethers.JsonRpcProvider(rpcUrl);
+                                const usdcE = new ethers.Contract(usdcEAddress, ["function balanceOf(address owner) view returns (uint256)"], provider);
+                                const balE = await usdcE.balanceOf(address);
+                                const currentBalance = parseFloat(ethers.formatUnits(balE, 6));
+                                
+                                const result = await executeArbTrade(rpcUrl, null, arb, currentBalance, currentMarketTokens[0], currentMarketTokens[1]);
+                                
+                                if (result && result.status === 'live_success') {
+                                    io.emit('trade_success', { cost: arb.combinedCost });
+                                }
+                            } catch (err) {
+                                console.error("Trade execution error:", err.message);
+                            }
+                            setTimeout(() => { isTrading = false; }, 2000); // Cooldown
+                        }
                     }
                 }
             });
