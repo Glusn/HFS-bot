@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Heiki HFS Dashboard 😎</title>
+    <style>
+        :root {
+            --bg-color: #050505;
+            --panel-bg: #111;
+            --accent-color: #00ff41; /* Matrix green */
+            --alert-color: #ff0055;
+            --text-color: #e0e0e0;
+        }
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Courier New', Courier, monospace;
+            margin: 0;
+            display: grid;
+            grid-template-rows: 60px 1fr;
+            height: 100-vh;
+        }
+        header {
+            border-bottom: 2px solid var(--accent-color);
+            display: flex;
+            align-items: center;
+            padding: 0 20px;
+            justify-content: space-between;
+        }
+        .main-container {
+            display: grid;
+            grid-template-columns: 420px 1fr 300px;
+            gap: 10px;
+            padding: 10px;
+        }
+        .panel {
+            background: var(--panel-bg);
+            border: 1px solid #333;
+            padding: 15px;
+            overflow-y: auto;
+        }
+        .embed-container {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            align-items: center;
+        }
+        h2 {
+            color: var(--accent-color);
+            font-size: 1.2rem;
+            margin-top: 0;
+            text-transform: uppercase;
+            border-bottom: 1px solid #333;
+            padding-bottom: 5px;
+        }
+        #feed {
+            display: flex;
+            flex-direction: column-reverse; /* Newest at top */
+            gap: 10px;
+        }
+        .arb-alert {
+            background: rgba(0, 255, 65, 0.1);
+            border-left: 5px solid var(--accent-color);
+            padding: 10px;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0% { opacity: 0.8; }
+            50% { opacity: 1; border-color: #fff; }
+            100% { opacity: 0.8; }
+        }
+        .status-tag {
+            background: #222;
+            padding: 2px 8px;
+            border-radius: 3px;
+            font-size: 0.8rem;
+        }
+        .price-up { color: var(--accent-color); }
+        .price-down { color: var(--alert-color); }
+    </style>
+</head>
+<body>
+    <header>
+        <div style="font-size: 1.5rem; font-weight: bold;">HEIKI <span style="color: var(--accent-color)">HFS-TERMINAL</span></div>
+        <div>
+            <span style="margin-right: 20px;">SALDO: <strong style="color: var(--accent-color)">$<span id="wallet-balance">...</span></strong></span>
+            STATUS: <span class="status-tag" style="color: var(--accent-color)">SCANNING</span>
+        </div>
+    </header>
+    <div class="main-container">
+        <div class="panel">
+            <h2>Live Market Chart</h2>
+            <div id="market-embed" class="embed-container">
+                <!-- Polymarket Embed -->
+                <figure class="polymarket-embed" id="polymarket-dynamic-figure" aria-label="Polymarket prediction market" itemscope itemtype="https://schema.org/WebPage" style="position:relative;display:inline-block;margin:0">
+                    <iframe id="poly-iframe" title="BTC 5m Chart" src="https://embed.polymarket.com/market?market=btc-updown-5m-1773571800&theme=dark&buttons=false&creator=0x443eaCe062dC682D7084C8ad1785671877013584-1772566514523&height=300" width="400" height="300" frameborder="0" allowtransparency="true"></iframe>
+                </figure>
+            </div>
+            <div style="margin-top: 10px; font-size: 0.8rem; color: #666; margin-bottom: 20px;">
+                NEXT SYNC: <span id="next-sync">--:--</span>
+            </div>
+            
+            <h2>BTC/USD (1H)</h2>
+            <div id="btc-chart" class="embed-container" style="height: 300px; width: 100%;">
+                <!-- TradingView Widget BEGIN -->
+                <div class="tradingview-widget-container" style="height:100%;width:100%">
+                  <div class="tradingview-widget-container__widget" style="height:calc(100% - 32px);width:100%"></div>
+                  <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js" async>
+                  {
+                  "autosize": true,
+                  "symbol": "BINANCE:BTCUSDT",
+                  "interval": "1",
+                  "timezone": "Europe/Stockholm",
+                  "theme": "dark",
+                  "style": "1",
+                  "locale": "sv",
+                  "enable_publishing": false,
+                  "backgroundColor": "rgba(17, 17, 17, 1)",
+                  "gridColor": "rgba(51, 51, 51, 1)",
+                  "hide_top_toolbar": true,
+                  "hide_legend": true,
+                  "save_image": false,
+                  "container_id": "tradingview_btc",
+                  "support_host": "https://www.tradingview.com"
+                }
+                  </script>
+                </div>
+                <!-- TradingView Widget END -->
+            </div>
+            
+            <h2 style="margin-top: 20px;">Dagens Utveckling (USD)</h2>
+            <div style="height: 200px; width: 100%;">
+                <canvas id="balanceChart"></canvas>
+            </div>
+        </div>
+        <div class="panel">
+            <h2>Arbitrage Feed</h2>
+            <div id="feed">
+                <!-- Data will appear here -->
+            </div>
+        </div>
+        <div class="panel">
+            <h2>Recent Trades</h2>
+            <div id="trades" style="display:flex; flex-direction:column; gap:5px; font-size:0.9rem;">
+                <!-- Real trades will appear here -->
+            </div>
+        </div>
+    </div>
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+        const socket = io();
+        console.log("Heiki Dashboard Initialized.");
+        
+        socket.on('arb_detected', (data) => {
+            const feed = document.getElementById('feed');
+            const alert = document.createElement('div');
+            
+            // Kolla om vi faktiskt köpte (under threshold) eller bara hittade en tight spread
+            const didBuy = data.cost <= 0.995;
+            const buyText = didBuy ? '<strong style="color:var(--accent-color)">Ja (LIVE)</strong>' : '<strong style="color:var(--alert-color)">Nej (För dyr)</strong>';
+            
+            alert.className = 'arb-alert';
+            alert.innerHTML = `
+                <strong>Möjlighet: ${data.cost.toFixed(3)}</strong><br>
+                Köpte vi: ${buyText}<br>
+                <small>Yes: $${data.yesPrice} | No: $${data.noPrice}</small>
+            `;
+            feed.appendChild(alert);
+            // Limit feed to 20 items
+            while (feed.childNodes.length > 20) feed.removeChild(feed.firstChild);
+
+            // Om vi faktiskt köpte, lägg till i "Recent Trades" till höger
+            if (didBuy) {
+                const tradesBox = document.getElementById('trades');
+                const tradeLog = document.createElement('p');
+                const now = new Date();
+                const timeStr = now.toLocaleTimeString('sv-SE', { hour12: false });
+                tradeLog.innerHTML = `<span style="color:var(--accent-color)">[${timeStr}] BOUGHT YES/NO @ $${data.cost.toFixed(3)}</span>`;
+                tradesBox.prepend(tradeLog); // Lägg nyast överst
+                
+                // Håll listan städad (max 15 senaste)
+                if (tradesBox.children.length > 15) {
+                    tradesBox.removeChild(tradesBox.lastChild);
+                }
+            }
+        });
+
+        async function updateMarketEmbed() {
+            try {
+                const response = await fetch('/api/status');
+                const data = await response.json();
+                if (data.slug) {
+                    const iframe = document.getElementById('poly-iframe');
+                    const newSrc = `https://embed.polymarket.com/market?market=${data.slug}&theme=dark&buttons=false&creator=0x443eaCe062dC682D7084C8ad1785671877013584-1772566514523&height=300`;
+                    
+                    if (iframe.getAttribute('src') !== newSrc) {
+                        console.log("Switching to new market:", data.slug);
+                        iframe.setAttribute('src', newSrc);
+                    }
+                }
+            } catch (e) {
+                console.log("Waiting for backend...");
+            }
+            
+            // Update countdown
+            const now = Math.floor(Date.now() / 1000);
+            const secondsLeft = 300 - (now % 300);
+            const mins = Math.floor(secondsLeft / 60);
+            const secs = secondsLeft % 60;
+            document.getElementById('next-sync').innerText = `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+        }
+
+        setInterval(updateMarketEmbed, 1000);
+        updateMarketEmbed();
+
+        let balanceChartInstance = null;
+        
+        async function fetchHistory() {
+            try {
+                const response = await fetch('/api/history');
+                const data = await response.json();
+                
+                const labels = data.map(d => {
+                    const dt = new Date(d.time);
+                    return dt.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' });
+                });
+                const balances = data.map(d => d.balance);
+
+                if (balanceChartInstance) {
+                    balanceChartInstance.data.labels = labels;
+                    balanceChartInstance.data.datasets[0].data = balances;
+                    balanceChartInstance.update();
+                } else {
+                    const ctx = document.getElementById('balanceChart').getContext('2d');
+                    balanceChartInstance = new Chart(ctx, {
+                        type: 'line',
+                        data: {
+                            labels: labels,
+                            datasets: [{
+                                label: 'Saldo ($)',
+                                data: balances,
+                                borderColor: '#00ff41',
+                                backgroundColor: 'rgba(0, 255, 65, 0.1)',
+                                borderWidth: 2,
+                                fill: true,
+                                tension: 0.1,
+                                pointRadius: 0
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            scales: {
+                                y: {
+                                    beginAtZero: false,
+                                    grid: { color: 'rgba(51, 51, 51, 1)' },
+                                    ticks: { color: '#e0e0e0' }
+                                },
+                                x: {
+                                    grid: { color: 'rgba(51, 51, 51, 0.5)' },
+                                    ticks: { color: '#e0e0e0', maxTicksLimit: 10 }
+                                }
+                            },
+                            plugins: {
+                                legend: { display: false }
+                            }
+                        }
+                    });
+                }
+            } catch (e) {
+                console.log('Error fetching history:', e);
+            }
+        }
+
+        async function fetchBalance() {
+            try {
+                const response = await fetch('/api/balance');
+                const data = await response.json();
+                document.getElementById('wallet-balance').innerText = parseFloat(data.balance).toFixed(2);
+                fetchHistory(); // Update chart when balance is fetched
+            } catch (e) {
+                console.error("Failed to fetch balance", e);
+            }
+        }
+
+        setInterval(fetchBalance, 30000); // Kolla saldo var 30e sekund
+        fetchBalance();
+    </script>
+</body>
+</html>
